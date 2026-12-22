@@ -1,5 +1,4 @@
-import { ThemeSwitch } from "./theme";
-import { useCallback, useEffect, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
 import { isAddress, zeroHash, type Address, type Hex } from "viem";
 import {
   answerDeal,
@@ -27,11 +26,13 @@ import {
   type BrowserWallet,
   type Session,
 } from "./connection";
-import { contractAddress, FREE_DOLLARS, MAX_PRICE, MAX_TITLE_LENGTH, MAX_WORK_DAYS, Status } from "./contract";
+import { codeUrl, contractAddress, exampleDeal, FREE_DOLLARS, MAX_TITLE_LENGTH, MAX_WORK_DAYS, Status } from "./contract";
+import { Demo } from "./Demo";
 import { explain } from "./messages";
+import { checkAmount, dollars, Field, Money } from "./parts";
+import { ThemeSwitch } from "./theme";
 
 const isSame = (a?: string, b?: string) => a?.toLowerCase() === b?.toLowerCase();
-const dollars = (amount: number) => `$${amount.toLocaleString("en-US")}`;
 const nameOf = (address: Address) =>
   (isPractice && practicePeople.find((p) => isSame(p.address, address))?.name) ||
   `${address.slice(0, 6)}…${address.slice(-4)}`;
@@ -133,28 +134,30 @@ export function App() {
             </svg>
             HushPrice
           </a>
+          <Account session={session} onChange={setSession} />
           <ThemeSwitch />
         </div>
-        <Account session={session} onChange={setSession} />
         {/* The key starts each page afresh, so one person never sees another's decrypted number. */}
         {id === null ? (
           <Home key={session?.account} session={session} />
         ) : (
           <DealPage key={`${id}-${session?.account}`} id={id} session={session} />
         )}
-        <WhoSeesWhat />
         <footer>
           <p>
             Prices are encrypted with the Zama Protocol. This is a hackathon prototype on a test network and
             has not been audited. It uses test dollars, which have no value.
           </p>
-          {explorerUrl && (
-            <p>
+          <p className="links">
+            <a href={codeUrl} target="_blank" rel="noreferrer">
+              Read the code on GitHub
+            </a>
+            {explorerUrl && (
               <a href={`${explorerUrl}/address/${contractAddress}`} target="_blank" rel="noreferrer">
                 View the contract on BscScan
               </a>
-            </p>
-          )}
+            )}
+          </p>
         </footer>
       </main>
     </>
@@ -171,7 +174,7 @@ function Account({ session, onChange }: { session: Session | null; onChange: (s:
     });
   if (isPractice) {
     return (
-      <label>
+      <label className="account">
         You are{" "}
         <select
           id="person"
@@ -189,62 +192,113 @@ function Account({ session, onChange }: { session: Session | null; onChange: (s:
     );
   }
   return (
-    <div>
+    <>
+      <div className="account">
       {session ? (
         <p className="address">
-          Connected as {nameOf(session.account)}
-          {walletName() && ` with ${walletName()}`}.{" "}
+          {nameOf(session.account)}
+          {walletName() && ` in ${walletName()}`}{" "}
           <button className="link" onClick={() => onChange(null)}>
             Change wallet
           </button>
         </p>
       ) : wallets.length > 1 ? (
         <>
-          <p>Choose a wallet to connect:</p>
-          <div className="actions">
+          <span>Connect with</span>
             {wallets.map((wallet) => (
               <button key={wallet.id} disabled={busy} onClick={() => connect(wallet)}>
                 {wallet.name}
               </button>
             ))}
-          </div>
         </>
       ) : (
         <button disabled={busy} onClick={() => connect(wallets[0])}>
           Connect wallet
         </button>
       )}
-      {messages}
-    </div>
+      </div>
+      <div className="account-messages">{messages}</div>
+    </>
   );
 }
 
 // --- Home: open a deal, and see your deals ---
 
 function Home({ session }: { session: Session | null }) {
+  if (session) {
+    return (
+      <>
+        <h1>Open a deal, or carry on with one</h1>
+        <div className="columns">
+          <div className="stack">
+            <MyDeals session={session} />
+            <Wallet session={session} />
+          </div>
+          <section className="card" aria-labelledby="new">
+            <div className="card-head">
+              <h2 id="new">Open a deal as the client</h2>
+            </div>
+            <OpenForm session={session} />
+          </section>
+        </div>
+        <WhoSeesWhat />
+      </>
+    );
+  }
   return (
     <>
-      <header>
-        <h1>Do your prices fit? Find out without going first.</h1>
-        <p className="lead">
-          The client locks the most they'd pay. The freelancer seals the least they'd accept. If the numbers
-          fit, that price stays locked for the job and the rest goes back. If they don't, neither number is
-          shown and all the money goes back.
-        </p>
-      </header>
-      {session && <MyDeals session={session} />}
-      {session && <Wallet session={session} />}
-      <section className="card" aria-labelledby="new">
-        <div className="card-head">
-          <h2 id="new">Open a deal as the client</h2>
-        </div>
-        {session ? (
-          <OpenForm session={session} />
-        ) : (
-          <p>{isPractice ? "Choose who you are to begin." : "Connect your wallet to begin."}</p>
-        )}
-      </section>
+      <div className="hero">
+        <header>
+          <h1>Do your prices fit? Find out without going first.</h1>
+          <p className="lead">
+            The client locks the most they'd pay. The freelancer seals the least they'd accept. If the numbers
+            fit, that price stays locked for the job and the rest goes back. If they don't, neither number is
+            shown and all the money goes back.
+          </p>
+          {exampleDeal !== null && (
+            <p className="spaced">
+              <a href={`#/deal/${exampleDeal}`}>See a finished deal on BNB testnet</a>
+            </p>
+          )}
+          <p className="help">
+            {isPractice
+              ? "To open a deal, choose who you are at the top."
+              : "To open a real deal, connect MetaMask with a little test BNB for fees. The test dollars are free."}
+          </p>
+        </header>
+        <Demo />
+      </div>
+      <WhyItMatters />
+      <WhoSeesWhat />
     </>
+  );
+}
+
+function WhyItMatters() {
+  return (
+    <section className="split" aria-labelledby="why">
+      <div>
+        <h2 id="why">Whoever names a price first loses out</h2>
+        <p className="lead">
+          Sari needs a website and can pay up to $1,000. Budi would build it for $800. They'd both be happy, but
+          neither wants to speak first.
+        </p>
+      </div>
+      <dl>
+        <div>
+          <dt>If Sari says $1,000 first</dt>
+          <dd>Budi has no reason to ask for less.</dd>
+        </div>
+        <div>
+          <dt>If Budi says $800 first</dt>
+          <dd>Sari may bargain him down from there.</dd>
+        </div>
+        <div className="best">
+          <dt>With HushPrice</dt>
+          <dd>They agree on $800, already locked for Budi. He never learns that Sari could pay more.</dd>
+        </div>
+      </dl>
+    </section>
   );
 }
 
@@ -264,7 +318,7 @@ function MyDeals({ session }: { session: Session }) {
   if (problem) return <p className="notice bad" role="alert">{problem}</p>;
   if (deals.length === 0) return null;
   return (
-    <section aria-labelledby="mine">
+    <section className="card" aria-labelledby="mine">
       <h2 id="mine">Your deals</h2>
       <ul className="deals">
         {deals.map(({ id, deal }) => (
@@ -306,7 +360,7 @@ function Wallet({ session }: { session: Session }) {
   const { run, busy, messages } = useAction();
   const [balance, setBalance] = useState<number | null>(null);
   return (
-    <section aria-labelledby="wallet">
+    <section className="card" aria-labelledby="wallet">
       <h2 id="wallet">Your test dollars</h2>
       <p className="spaced">
         {balance === null ? (
@@ -490,7 +544,7 @@ function DealPage({ id, session }: { id: bigint; session: Session | null }) {
     return () => clearInterval(timer);
   }, [refresh]);
 
-  const home = <a href="#/">← All deals</a>;
+  const home = <a href="#/">← Home</a>;
   if (!deal) {
     return (
       <section>
@@ -509,48 +563,196 @@ function DealPage({ id, session }: { id: bigint; session: Session | null }) {
       <header>
         <p>{home}</p>
         <h1>{deal.title}</h1>
-        <p className="lead">
-          {nameOf(deal.client)} is the client. {nameOf(deal.freelancer)} is the freelancer, with{" "}
-          {deal.workDays} {deal.workDays === 1 ? "day" : "days"} to deliver.
-        </p>
       </header>
+      <Progress deal={deal} price={price} />
 
-      <Result
-        deal={deal}
-        price={price}
-        isClient={isClient}
-        onSee={
-          session && (isClient || isFreelancer)
-            ? async () => setPrice(await decrypt(session, deal.price))
-            : undefined
-        }
-      />
+      <div className="columns deal">
+        <div className="stack">
+          <Result
+            deal={deal}
+            price={price}
+            isClient={isClient}
+            onSee={
+              session && (isClient || isFreelancer)
+                ? async () => setPrice(await decrypt(session, deal.price))
+                : undefined
+            }
+          />
+          {session && isFreelancer && isOpen && (
+            <section className="card" aria-labelledby="answer">
+              <div className="card-head">
+                <h2 id="answer">Your price</h2>
+              </div>
+              <AnswerForm session={session} id={id} onDone={refresh} />
+            </section>
+          )}
+          {session && isClient && isOpen && <Invite session={session} id={id} onDone={refresh} />}
+          {session && (isClient || isFreelancer) && !!price && (
+            <NextStep session={session} id={id} deal={deal} price={price} clock={clock} onDone={refresh} />
+          )}
+        </div>
 
-      {!session && <p>{isPractice ? "Choose who you are" : "Connect your wallet"} to take part in this deal.</p>}
+        <div className="stack">
+          <section className="card" aria-labelledby="facts">
+            <h2 id="facts">The deal</h2>
+            <dl>
+              <div>
+                <dt>Client</dt>
+                <dd>
+                  <Person address={deal.client} isYou={isClient} />
+                </dd>
+              </div>
+              <div>
+                <dt>Freelancer</dt>
+                <dd>
+                  <Person address={deal.freelancer} isYou={isFreelancer} />
+                </dd>
+              </div>
+              <div>
+                <dt>Time to deliver</dt>
+                <dd>
+                  {deal.workDays} {deal.workDays === 1 ? "day" : "days"}
+                </dd>
+              </div>
+            </dl>
+            {!session && (
+              <p className="fine">
+                Is this your deal? {isPractice ? "Choose who you are" : "Connect your wallet"} at the top to take part.
+              </p>
+            )}
+          </section>
+          {session && (isClient || (isFreelancer && deal.ask !== zeroHash)) && (
+            <section className="card" aria-labelledby="own">
+              <div className="card-head">
+                <h2 id="own">{isClient ? "Your budget" : "Your lowest price"}</h2>
+              </div>
+              <OwnNumber session={session} encrypted={isClient ? deal.budget : deal.ask} />
+            </section>
+          )}
+        </div>
+      </div>
 
-      {session && isFreelancer && isOpen && (
-        <section className="card" aria-labelledby="answer">
-          <div className="card-head">
-            <h2 id="answer">Your price</h2>
-          </div>
-          <AnswerForm session={session} id={id} onDone={refresh} />
-        </section>
-      )}
-
-      {session && (isClient || isFreelancer) && !!price && (
-        <NextStep session={session} id={id} deal={deal} price={price} clock={clock} onDone={refresh} />
-      )}
-
-      {session && (isClient || (isFreelancer && deal.ask !== zeroHash)) && (
-        <section className="card" aria-labelledby="own">
-          <div className="card-head">
-            <h2 id="own">{isClient ? "Your budget" : "Your lowest price"}</h2>
-          </div>
-          <OwnNumber session={session} encrypted={isClient ? deal.budget : deal.ask} />
-          {isClient && isOpen && <OpenActions session={session} id={id} onDone={refresh} />}
-        </section>
-      )}
+      <DealPrivacy deal={deal} />
     </>
+  );
+}
+
+function Person({ address, isYou }: { address: Address; isYou: boolean }) {
+  const name = nameOf(address);
+  return (
+    <>
+      {explorerUrl ? (
+        <a href={`${explorerUrl}/address/${address}`} target="_blank" rel="noreferrer">
+          {name}
+        </a>
+      ) : (
+        name
+      )}
+      {isYou && " (you)"}
+    </>
+  );
+}
+
+/** Where the deal stands. It never shows outsiders whether the prices fit. */
+function Progress({ deal, price }: { deal: Deal; price: number | null }) {
+  const { status } = deal;
+  const isOver = status === Status.Paid || status === Status.Returned || status === Status.Cancelled;
+  const work = {
+    [Status.Answered]: price ? "Under way" : "If the prices fit",
+    [Status.Delivered]: "Delivered, being checked",
+    [Status.Disputed]: "Problem reported",
+    [Status.Contested]: "Not agreed yet",
+  }[status as number];
+
+  let steps: [name: string, note?: string][];
+  let done: number;
+  if (status === Status.Cancelled) {
+    steps = [["Budget locked"], ["Cancelled", "Money returned"]];
+    done = 2;
+  } else if (price === 0) {
+    steps = [["Budget locked"], ["Prices compared", "No match"], ["Money returned"]];
+    done = 3;
+  } else {
+    steps = [
+      ["Budget locked"],
+      ["Prices compared", status === Status.Open ? "Waiting for the freelancer" : undefined],
+      ["Work", work],
+      [status === Status.Returned ? "Money returned" : "Paid"],
+    ];
+    done = status === Status.Open ? 1 : isOver ? 4 : 2;
+  }
+  return (
+    <ol className="progress" aria-label="Progress">
+      {steps.map(([name, note], index) => (
+        <li
+          key={name}
+          className={index < done ? "done" : undefined}
+          aria-current={index === done ? "step" : undefined}
+        >
+          <strong>
+            {name}
+            {index < done && <span className="hidden"> (done)</span>}
+          </strong>
+          {note && <span>{note}</span>}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** What each person can see in this deal, with what is really stored on the blockchain. */
+function DealPrivacy({ deal }: { deal: Deal }) {
+  const stored = (reference: Hex) =>
+    reference === zeroHash ? "Nothing yet" : <code title={reference}>{`${reference.slice(0, 10)}…${reference.slice(-6)}`}</code>;
+  const rows = [
+    ["Client's budget", "Can open it", "Hidden", stored(deal.budget)],
+    ["Freelancer's price", "Only if it fits", "Can open it", stored(deal.ask)],
+    ["Result", "Can open it", "Can open it", stored(deal.price)],
+    ["Title, wallets and steps", "Visible", "Visible", "Visible"],
+  ] as const;
+  const people = ["Client", "Freelancer", "Everyone else"];
+  return (
+    <section aria-labelledby="privacy">
+      <h2 id="privacy">Who can see what in this deal</h2>
+      <table>
+        <thead>
+          <tr>
+            <td />
+            {people.map((who) => (
+              <th key={who} scope="col">
+                {who}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([what, ...views]) => (
+            <tr key={what}>
+              <th scope="row">{what}</th>
+              {views.map((view, index) => (
+                <td key={people[index]} data-who={people[index]}>
+                  {view}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="fine">
+        {isPractice
+          ? "The codes stand in for encrypted numbers. Practice mode doesn't really encrypt them."
+          : "The codes are what the public blockchain stores: each points to an encrypted number, and doesn't reveal it."}{" "}
+        Steps after the comparison, such as paying, hint that there was a match, but not how much.
+        {explorerUrl && (
+          <>
+            {" "}
+            <a href={`${explorerUrl}/address/${contractAddress}`} target="_blank" rel="noreferrer">
+              Check the contract on BscScan
+            </a>
+          </>
+        )}
+      </p>
+    </section>
   );
 }
 
@@ -582,6 +784,12 @@ function Result(props: { deal: Deal; price: number | null; isClient: boolean; on
   }
 
   const answered = deal.status !== Status.Open;
+  const outcome =
+    deal.status === Status.Paid
+      ? "The locked money was paid to the freelancer. "
+      : deal.status === Status.Returned
+        ? "The locked money went back to the client. "
+        : "Both numbers are sealed and compared. ";
   return (
     <section className="result" aria-live="polite">
       <div className="seats" aria-hidden="true">
@@ -598,8 +806,8 @@ function Result(props: { deal: Deal; price: number | null; isClient: boolean; on
         {!answered
           ? "The client's budget is locked and sealed. The freelancer hasn't answered yet."
           : onSee
-            ? "Both numbers are sealed and compared. Your wallet may ask for a free signature to show you the result."
-            : "Both numbers are sealed and compared. Only these two people can see the numbers."}
+            ? `${outcome}Your wallet may ask for a free signature to show you the result.`
+            : `${outcome}The amounts stay private.`}
       </p>
       {answered && onSee && (
         <button disabled={busy} onClick={() => run(onSee)}>
@@ -757,11 +965,13 @@ function AnswerForm({ session, id, onDone }: { session: Session; id: bigint; onD
   );
 }
 
-function OpenActions({ session, id, onDone }: { session: Session; id: bigint; onDone: () => Promise<void> }) {
+function Invite({ session, id, onDone }: { session: Session; id: bigint; onDone: () => Promise<void> }) {
   const { run, busy, messages } = useAction();
   const [copied, setCopied] = useState(false);
   return (
-    <>
+    <section className="card" aria-labelledby="invite">
+      <h2 id="invite">Invite the freelancer</h2>
+      <p className="spaced">Your deal is open. Send them this page's link so they can seal their price.</p>
       <div className="actions">
         <button
           onClick={() =>
@@ -787,7 +997,7 @@ function OpenActions({ session, id, onDone }: { session: Session; id: bigint; on
         </button>
       </div>
       {messages}
-    </>
+    </section>
   );
 }
 
@@ -824,44 +1034,6 @@ function OwnNumber({ session, encrypted }: { session: Session; encrypted: Hex })
 
 // --- Small parts ---
 
-// The contract can't see your number, so it can't tell you about a typing
-// mistake. That is why the website checks first.
-function checkAmount(text: string): string | undefined {
-  const amount = Number(text);
-  if (!text.trim() || !Number.isInteger(amount)) return "Enter a whole number, such as 800.";
-  if (amount < 1 || amount > MAX_PRICE) return `Enter an amount from $1 to ${dollars(MAX_PRICE)}.`;
-}
-
-function Field(props: { id: string; label: string; help: string; problem?: string; children: ReactNode }) {
-  return (
-    <div>
-      <label htmlFor={props.id}>{props.label}</label>
-      {props.children}
-      <p id={`${props.id}-help`} className={props.problem ? "help bad" : "help"}>
-        {props.problem ?? props.help}
-      </p>
-    </div>
-  );
-}
-
-function Money(props: { value: string; onChange: (text: string) => void; disabled: boolean; invalid: boolean }) {
-  return (
-    <span className="money">
-      <span aria-hidden="true">$</span>
-      <input
-        id="amount"
-        inputMode="numeric"
-        autoComplete="off"
-        value={props.value}
-        disabled={props.disabled}
-        aria-invalid={props.invalid}
-        aria-describedby="amount-help"
-        onChange={(e) => props.onChange(e.target.value)}
-      />
-    </span>
-  );
-}
-
 function WhoSeesWhat() {
   const rows = [
     ["The client's budget", "Only the client"],
@@ -870,8 +1042,18 @@ function WhoSeesWhat() {
     ["The job title, both wallets and each step", "Everyone"],
   ];
   return (
-    <section aria-labelledby="who">
-      <h2 id="who">Who can see what</h2>
+    <section className="split" aria-labelledby="who">
+      <div>
+        <h2 id="who">Who can see what</h2>
+        <p className="fine">
+          Steps after the comparison, such as paying, hint to outsiders that there was a match. They still can't
+          see how much.
+        </p>
+        <p className="fine">
+          Nobody can settle an argument about the work for you: if a problem is reported and the freelancer
+          disagrees, the money stays locked until one of you gives in.
+        </p>
+      </div>
       <dl>
         {rows.map(([what, who]) => (
           <div key={what}>
@@ -880,10 +1062,6 @@ function WhoSeesWhat() {
           </div>
         ))}
       </dl>
-      <p className="fine">
-        Steps after the comparison, such as paying, hint to outsiders that there was a match. They still can't
-        see how much. Nobody can settle an argument about the work for you: if a problem is reported and the freelancer disagrees, the money stays locked until one of you gives in.
-      </p>
     </section>
   );
 }

@@ -48,14 +48,15 @@ body { margin: 0; }
 h1, h2, p, dl, dd { margin: 0; }
 
 main {
-  max-width: 38rem;
+  max-width: 76rem;
   margin: 0 auto;
-  padding: 1.25rem 1.25rem 4rem;
+  padding: 1.25rem clamp(1.25rem, 4vw, 3rem) 4rem;
   display: grid;
-  gap: 2.5rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(2.5rem, 6vw, 4.5rem);
 }
 
-h1 { font-size: clamp(2rem, 7vw, 2.9rem); line-height: 1.08; letter-spacing: -0.025em; text-wrap: balance; }
+h1 { font-size: clamp(2.1rem, 5vw, 3.6rem); line-height: 1.08; letter-spacing: -0.025em; text-wrap: balance; }
 h2 { font-size: 1.15rem; line-height: 1.3; }
 header p + h1 { margin-top: 0.9rem; }
 .lead { margin-top: 1rem; font-size: 1.1rem; color: var(--muted); }
@@ -107,7 +108,7 @@ form select { width: 100%; height: 46px; margin-top: 0.4rem; }
 form > button { justify-self: start; }
 .link { padding: 0; min-height: 0; border: 0; background: none; color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
 button.link:hover:not(:disabled) { background: none; text-decoration-thickness: 2px; }
-.deals { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.deals { list-style: none; margin: 0.75rem 0 0; padding: 0; border-top: 1px solid var(--line); }
 .deals a { display: flex; justify-content: space-between; gap: 1rem; padding: 0.8rem 0; border-bottom: 1px solid var(--line); text-decoration: none; color: inherit; }
 .deals a:hover strong { text-decoration: underline; }
 .deals span { color: var(--muted); font-size: 0.9rem; text-align: right; }
@@ -126,7 +127,11 @@ dd { text-align: right; font-weight: 600; }
 footer { display: grid; gap: 0.4rem; }
 a { color: var(--green); }
 
-.top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: -1rem; }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1rem; }
+.account { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin-left: auto; }
+.account-messages { order: 1; flex-basis: 100%; text-align: right; }
+.account-messages:not(:has(.notice, .status:not(:empty))) { display: none; }
+.account-messages > * { margin-top: 0; }
 .brand { display: inline-flex; align-items: center; gap: 0.6rem; color: var(--ink); font-size: 1.15rem; font-weight: 700; letter-spacing: -0.01em; text-decoration: none; }
 .theme { display: flex; border: 1px solid var(--field-line); border-radius: 8px; overflow: hidden; }
 .theme button { display: grid; place-items: center; width: 44px; min-height: 38px; padding: 0; border: 0; border-radius: 0; background: none; color: var(--muted); }
@@ -135,3 +140,68 @@ a { color: var(--green); }
 .theme button:focus-visible { outline-offset: -3px; }
 
 .warning { margin-top: 1.1rem; padding: 1rem 1.1rem; border: 1.5px solid var(--bad); border-radius: 8px; }
+
+/* Wide screens: two columns. Phones: one. */
+.stack { display: grid; gap: 1.5rem; align-content: start; }
+.hero, .columns, .split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2rem; }
+.split { padding-top: clamp(2rem, 4vw, 3rem); border-top: 1px solid var(--line); }
+.split h2, #privacy { font-size: clamp(1.4rem, 2.5vw, 1.9rem); line-height: 1.2; letter-spacing: -0.015em; text-wrap: balance; }
+.split dl { margin-top: 0; }
+.lead, .split .fine, .card .fine { max-width: 38rem; }
+@media (min-width: 56rem) {
+  .hero { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 4rem; align-items: start; padding: 1.5rem 0; }
+  .columns { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); align-items: start; }
+  .columns.deal { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+  .split { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 4rem; }
+}
+@media (max-width: 40rem) {
+  .theme { margin-left: auto; }
+  .account { order: 1; flex-basis: 100%; margin-left: 0; }
+  .account-messages { text-align: left; }
+}
+
+.best dt { flex-shrink: 0; }
+.best dt, .best dd { color: var(--green); font-weight: 700; }
+
+/* The simulation */
+.demo-head { margin-bottom: 1.5rem; }
+.demo-head h2 { font-size: 1.4rem; }
+.demo-head p, .demo .help { color: #c9dcd4; font-size: 0.9rem; }
+.demo .help { margin-top: 0.4rem; }
+.demo .help.bad { color: #ffc2b8; }
+.demo .money { border-color: transparent; background: #fff; color: #16241f; }
+.sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 1.25rem; }
+.demo form > button { margin-top: 0; }
+.views { list-style: none; margin: 0; padding: 0; display: grid; }
+.views li { display: grid; gap: 0.1rem; padding: 0.85rem 0; border-top: 1px solid rgb(255 255 255 / 0.2); }
+.views span { color: #c9dcd4; font-size: 0.9rem; }
+.views strong { font-size: 1.45rem; line-height: 1.25; letter-spacing: -0.01em; }
+.views li:last-child strong { color: var(--seal); }
+
+.hero header .spaced { margin-top: 1.25rem; }
+
+/* Where a deal stands */
+.progress { list-style: none; margin: -1.25rem 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0.5rem; }
+.progress li { display: grid; align-content: start; padding-top: 0.7rem; border-top: 5px solid var(--line); color: var(--muted); }
+.progress li.done { border-color: var(--green); color: var(--ink); }
+.progress li[aria-current] { border-color: var(--seal); color: var(--ink); }
+.progress li > span { font-size: 0.9rem; color: var(--muted); }
+@media (max-width: 40rem) {
+  .progress { grid-auto-flow: row; gap: 0; }
+  .progress li { padding: 0.35rem 0 0.35rem 0.9rem; border-top: 0; border-left: 5px solid var(--line); }
+}
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+table { width: 100%; margin-top: 1.25rem; border-collapse: collapse; }
+th, td { padding: 0.8rem 1rem 0.8rem 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+thead th { color: var(--muted); font-size: 0.9rem; font-weight: 600; }
+code { font-size: 0.9em; overflow-wrap: anywhere; }
+@media (max-width: 40rem) {
+  thead { display: none; }
+  tr { display: block; padding: 0.8rem 0; border-bottom: 1px solid var(--line); }
+  th[scope="row"], tbody td { display: flex; justify-content: space-between; gap: 1rem; padding: 0.15rem 0; border: 0; text-align: right; }
+  tbody td::before { content: attr(data-who); color: var(--muted); }
+}
+
+footer { padding-top: 1.5rem; border-top: 1px solid var(--line); }
+.links { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; }

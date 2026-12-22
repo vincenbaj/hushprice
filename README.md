@@ -13,7 +13,11 @@ numbers without opening them, using the Zama Protocol.
 Example: with a budget of $1,000 and a price of $800, it's a match at $800. The other
 $200 goes back, and the freelancer never learns that the client could have paid more.
 
-**Try it:** [hushprice.vercel.app](https://hushprice.vercel.app). You need
+**Try it:** [hushprice.vercel.app](https://hushprice.vercel.app). The home page has a
+simulation that needs no wallet, and a
+[finished deal](https://hushprice.vercel.app/#/deal/1) showing what the public can see.
+
+To open a real deal, you need
 [MetaMask](https://metamask.io) and a little test BNB for fees. The website gives you
 free test dollars. OKX Wallet couldn't show the network fee on BNB testnet when we
 tried it, so please use MetaMask. To play both sides of a deal, use two accounts.

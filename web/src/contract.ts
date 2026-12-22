@@ -5,6 +5,12 @@ const configured = import.meta.env.VITE_CONTRACT_ADDRESS?.trim() ?? "";
 /** Your deployed contract, or null if none has been set yet. */
 export const contractAddress: Address | null = isAddress(configured) ? configured : null;
 
+export const codeUrl = "https://github.com/vincenbaj/hushprice";
+
+/** A finished deal that visitors can look at. It exists only in this one contract. */
+export const exampleDeal =
+  contractAddress?.toLowerCase() === "0xe60903939d9dce4cee80826be2f12f4ab738753a" ? 1 : null;
+
 /** The parts of PriceMatch.sol the website uses. Encrypted numbers are bytes32. */
 export const abi = parseAbi([
   "struct Deal { address client; address freelancer; uint8 status; uint16 workDays; uint64 deadline; string title; bytes32 budget; bytes32 ask; bytes32 price; }",
