@@ -262,12 +262,8 @@ function Home({ session }: { session: Session | null }) {
         <header>
           <h1>Do your prices fit? Find out without going first.</h1>
           <p className="lead">
-            The client locks the most they'd pay. The freelancer seals the least they'd accept. If the numbers
-            fit, that price stays locked for the job and the rest goes back. If they don't, neither number is
-            shown and all the money goes back.
-          </p>
-          <p className="lead">
-            If you disagree about the work later, a mediator you both accepted decides, without seeing the price.
+            The client locks a budget. The freelancer seals a price. HushPrice compares them in secret, and you both
+            see the price only if it fits.
           </p>
           {exampleDeal !== null && (
             <p className="spaced">
@@ -288,6 +284,7 @@ function Home({ session }: { session: Session | null }) {
         <Demo />
       </div>
       <WhyItMatters />
+      {exampleDeal !== null && <Proof id={BigInt(exampleDeal)} />}
       <WhoSeesWhat />
     </>
   );
@@ -321,6 +318,50 @@ function WhyItMatters() {
         <div className="best">
           <dt>With HushPrice</dt>
           <dd>They agree on $800, already locked for Budi. He never learns that Sari could pay more.</dd>
+        </div>
+      </dl>
+    </section>
+  );
+}
+
+/** A finished deal, read live, exactly as any stranger sees it. */
+function Proof({ id }: { id: bigint }) {
+  const [deal, setDeal] = useState<Deal | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    readDeal(id).then(setDeal, () => setFailed(true));
+  }, [id]);
+  const show = (reference?: Hex) => (reference ? stored(reference) : failed ? "Couldn't load" : "Loading…");
+  return (
+    <section className="split" aria-labelledby="proof">
+      <div>
+        <h2 id="proof">This deal is public. Try to find the price.</h2>
+        <p className="lead">
+          We made this test deal on BNB testnet. These codes are all that the public blockchain shows of its numbers.
+        </p>
+        <p className="fine">
+          Each code points to an encrypted number and doesn't reveal it.{" "}
+          <a href={`${explorerUrl}/address/${contractAddress}`} target="_blank" rel="noreferrer">
+            Check the contract on BscScan
+          </a>
+        </p>
+      </div>
+      <dl>
+        <div>
+          <dt>Job</dt>
+          <dd>{deal ? <a href={`#/deal/${id}`}>{deal.title}</a> : show()}</dd>
+        </div>
+        <div>
+          <dt>The client's budget</dt>
+          <dd>{show(deal?.budget)}</dd>
+        </div>
+        <div>
+          <dt>The freelancer's price</dt>
+          <dd>{show(deal?.ask)}</dd>
+        </div>
+        <div>
+          <dt>The result</dt>
+          <dd>{show(deal?.price)}</dd>
         </div>
       </dl>
     </section>
@@ -783,9 +824,14 @@ function Progress({ deal, price }: { deal: Deal; price: number | null }) {
 }
 
 /** What each person can see in this deal, with what is really stored on the blockchain. */
+/**
+ * What the blockchain stores in place of a private number. Only the start is
+ * shown: the end is a label for the network and number type, the same in every code.
+ */
+const stored = (reference: Hex) =>
+  reference === zeroHash ? "Nothing yet" : <code title={reference}>{`${reference.slice(0, 14)}…`}</code>;
+
 function DealPrivacy({ deal }: { deal: Deal }) {
-  const stored = (reference: Hex) =>
-    reference === zeroHash ? "Nothing yet" : <code title={reference}>{`${reference.slice(0, 10)}…${reference.slice(-6)}`}</code>;
   const rows = [
     ["Client's budget", "Can open it", "Hidden", "Hidden", stored(deal.budget)],
     ["Freelancer's price", "Only if it fits", "Can open it", "Hidden", stored(deal.ask)],
