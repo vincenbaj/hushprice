@@ -130,10 +130,7 @@ export function App() {
       <main>
         <div className="top">
           <a className="brand" href="#/">
-            <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
-              <rect width="32" height="32" rx="7" fill="#173f35" />
-              <path d="M7 11h18v11H7z M7 11l9 7 9-7" fill="none" stroke="#f3c969" strokeWidth="2.2" strokeLinejoin="round" />
-            </svg>
+            <img src="/logo.svg" width="32" height="32" alt="" />
             HushPrice
           </a>
           <Account session={session} onChange={setSession} />
