@@ -40,6 +40,15 @@ export function onWalletsChange(tell: () => void) {
   return () => void listeners.delete(tell);
 }
 
+/**
+ * Phone browsers can't have a wallet installed. This link opens the page inside
+ * the MetaMask app instead. Null on computers, and when a wallet is present.
+ */
+export const walletAppLink = () =>
+  /Android|iPhone|iPad/i.test(navigator.userAgent) && wallets.length === 0 && !window.ethereum
+    ? `https://link.metamask.io/dapp/${location.host}${location.pathname}${location.hash}`
+    : null;
+
 /** The wallet the user chose. */
 let chosen: EIP1193Provider | undefined;
 let chosenName = "";

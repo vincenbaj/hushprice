@@ -23,11 +23,12 @@ import {
   onAccountChange,
   onWalletsChange,
   practicePeople,
+  walletAppLink,
   walletName,
   type BrowserWallet,
   type Session,
 } from "./connection";
-import { codeUrl, contractAddress, exampleDeal, FREE_DOLLARS, MAX_TITLE_LENGTH, MAX_WORK_DAYS, Status } from "./contract";
+import { codeUrl, contractAddress, exampleDeal, faucetUrl, FREE_DOLLARS, MAX_TITLE_LENGTH, MAX_WORK_DAYS, Status } from "./contract";
 import { Demo } from "./Demo";
 import { explain } from "./messages";
 import { checkAmount, dollars, Field, Money } from "./parts";
@@ -168,11 +169,16 @@ export function App() {
 function Account({ session, onChange }: { session: Session | null; onChange: (s: Session | null) => void }) {
   const { run, busy, messages } = useAction();
   const wallets = useSyncExternalStore(onWalletsChange, getWallets);
-  const connect = (wallet?: BrowserWallet) =>
+  const [appLink, setAppLink] = useState<string | null>(null);
+  const connect = (wallet?: BrowserWallet) => {
+    const link = wallet ? null : walletAppLink();
+    setAppLink(link);
+    if (link) return;
     run(async (progress) => {
       progress("Waiting for your wallet…");
       onChange(makeSession(await connectWallet(wallet)));
     });
+  };
   if (isPractice) {
     return (
       <label className="account">
@@ -218,7 +224,14 @@ function Account({ session, onChange }: { session: Session | null; onChange: (s:
         </button>
       )}
       </div>
-      <div className="account-messages">{messages}</div>
+      <div className="account-messages">
+        {messages}
+        {appLink && !session && (
+          <p className="notice" role="alert">
+            Phone browsers can't connect a wallet. <a href={appLink}>Open this page in the MetaMask app</a>
+          </p>
+        )}
+      </div>
     </>
   );
 }
@@ -265,9 +278,14 @@ function Home({ session }: { session: Session | null }) {
             </p>
           )}
           <p className="help">
-            {isPractice
-              ? "To open a deal, choose who you are at the top."
-              : "To open a real deal, connect MetaMask with a little test BNB for fees. The test dollars are free."}
+            {isPractice ? (
+              "To open a deal, choose who you are at the top."
+            ) : (
+              <>
+                To open a real deal, connect MetaMask with a little <FaucetLink /> for fees. The test dollars are free
+                too.
+              </>
+            )}
           </p>
         </header>
         <Demo />
@@ -277,6 +295,12 @@ function Home({ session }: { session: Session | null }) {
     </>
   );
 }
+
+const FaucetLink = () => (
+  <a href={faucetUrl} target="_blank" rel="noreferrer">
+    free test BNB
+  </a>
+);
 
 function WhyItMatters() {
   return (
@@ -400,6 +424,11 @@ function Wallet({ session }: { session: Session }) {
           Add {FREE_DOLLARS.toLocaleString("en-US")} test dollars
         </button>
       </div>
+      {!isPractice && (
+        <p className="help">
+          Each step also needs a little <FaucetLink /> for fees.
+        </p>
+      )}
       {messages}
     </section>
   );

@@ -36,7 +36,7 @@ export function explain(error: unknown): string {
       return "Part of this website didn't load. Check your internet connection, reload the page, and try again.";
     }
     if (/insufficient funds/i.test(e.message ?? "")) {
-      return "This wallet needs a little test BNB to pay the network fee.";
+      return "This wallet needs a little test BNB to pay the network fee. The home page has a link to get some free.";
     }
   }
   console.error(error);

@@ -21,8 +21,9 @@ simulation that needs no wallet, and a
 [finished deal](https://hushprice.vercel.app/#/deal/0) that a mediator split, showing what the public can see.
 
 To open a real deal, you need
-[MetaMask](https://metamask.io) and a little test BNB for fees. The website gives you
-free test dollars. OKX Wallet couldn't show the network fee on BNB testnet when we
+[MetaMask](https://metamask.io) and a little
+[free test BNB](https://docs.bnbchain.org/bnb-smart-chain/developers/faucet/) for fees.
+The website gives you free test dollars. OKX Wallet couldn't show the network fee on BNB testnet when we
 tried it, so please use MetaMask. To play every side of a deal, use three accounts:
 client, freelancer and mediator.
 
@@ -46,6 +47,18 @@ In the code and on the network, the contract is called `PriceMatch`, the project
 
 Not hidden: the job title, all three wallet addresses, the days to deliver, and each step
 taken. Paying or delivering hints that there was a match, but not at what price.
+
+## Why encryption is needed
+
+| Another way | What goes wrong |
+|---|---|
+| A normal contract | Everything in it is public, so both numbers would be too |
+| Hide the numbers, reveal them later | To compare them, both must be revealed, even when they don't fit. The locked amount would also show the budget |
+| A company's server compares them | Both people must trust the company with their numbers |
+| Zero-knowledge proofs alone | They prove something about numbers you know, but here neither person knows both |
+
+With fully homomorphic encryption (FHE), the contract compares and moves the money while
+the numbers stay encrypted. Each person decrypts only what they are allowed to see.
 
 ## How it works
 
@@ -177,3 +190,7 @@ npm --prefix web run dev
 2. A security audit
 3. A fee for mediators, and a list of trusted ones
 4. Sponsored network fees, so people don't need BNB to take part
+
+## License
+
+[MIT](LICENSE). The libraries in `lib` and `dependencies` have their own licenses.

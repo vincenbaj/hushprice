@@ -5,6 +5,8 @@ const configured = import.meta.env.VITE_CONTRACT_ADDRESS?.trim() ?? "";
 /** Your deployed contract, or null if none has been set yet. */
 export const contractAddress: Address | null = isAddress(configured) ? configured : null;
 
+/** BNB Chain's own list of places that give free test BNB. */
+export const faucetUrl = "https://docs.bnbchain.org/bnb-smart-chain/developers/faucet/";
 export const codeUrl = "https://github.com/vincenbaj/hushprice";
 
 /** A finished deal that visitors can look at. It exists only in this one contract. */
