@@ -1,0 +1,16 @@
+[profile.default]
+src = "src"
+test = "test"
+libs = ["lib", "dependencies"]
+# Same compiler settings as Zama's quickstart.
+solc_version = "0.8.24"
+evm_version = "cancun"
+
+[dependencies]
+"@fhevm-solidity" = "0.14.9"
+
+[soldeer]
+remappings_generate = false
+
+[rpc_endpoints]
+bnb_smart_chain_testnet = "https://bsc-testnet-rpc.publicnode.com"

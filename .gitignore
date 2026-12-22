@@ -1,0 +1,8 @@
+cache/
+out/
+broadcast/
+# Never commit private keys.
+.env
+node_modules/
+dist/
+.env.local
