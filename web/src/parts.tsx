@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { MAX_PRICE } from "./contract";
 
-export const dollars = (amount: number) => `$${amount.toLocaleString("en-US")}`;
+export const dollars = (amount: number) => 
+  `$${amount.toLocaleString("en-US", { minimumFractionDigits: Number.isInteger(amount) ? 0 : 2 })}`;
 
 // The contract can't see your number, so it can't tell you about a typing
 // mistake. That is why the website checks first.

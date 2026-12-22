@@ -19,12 +19,12 @@ interface IConfidentialDollar {
         returns (euint64);
 }
 
-/// Plays one paid deal on a temporary copy of BNB testnet, with Zama's real
+/// Plays one paid deal and one split deal on a temporary copy of BNB testnet, with Zama's real
 /// cUSDCMock dollar. Decryption is still simulated. Sends nothing.
 contract PriceMatchForkTest is TestFhevm {
     IConfidentialDollar internal constant DOLLAR = IConfidentialDollar(0xbD875FBC6048461f703691793049Da082CeF9e78);
 
-    function test_PaidDealWithTheRealTestDollar() public {
+    function test_DealsWithTheRealTestDollar() public {
         // Slow and needs internet, so it only runs when asked: FORK_TEST=true forge test
         vm.skip(!vm.envOr("FORK_TEST", false));
 
@@ -45,16 +45,7 @@ contract PriceMatchForkTest is TestFhevm {
         vm.stopPrank();
         assertEq(plaintextOf(DOLLAR.confidentialBalanceOf(client)), 5_000e6);
 
-        (externalEuint64 budget, bytes memory proof) = encryptUint64(1_000e6, address(DOLLAR), client);
-        vm.prank(client);
-        DOLLAR.confidentialTransferAndCall(
-            address(app), budget, proof, abi.encode(freelancer, "Logo design", uint16(14))
-        );
-
-        externalEuint64 ask;
-        (ask, proof) = encryptUint64(800e6, address(app), freelancer);
-        vm.prank(freelancer);
-        app.answer(0, ask, proof);
+        playUntilMatched(app, client, freelancer, 0);
         assertEq(decrypt(app.getDeal(0).price, address(app), "client"), 800e6);
         assertEq(plaintextOf(DOLLAR.confidentialBalanceOf(client)), 4_200e6);
 
@@ -62,5 +53,30 @@ contract PriceMatchForkTest is TestFhevm {
         app.pay(0);
         assertEq(plaintextOf(DOLLAR.confidentialBalanceOf(freelancer)), 800e6);
         assertEq(plaintextOf(DOLLAR.confidentialBalanceOf(address(app))), 0);
+
+        // A second deal ends in a disagreement, and the mediator splits the money.
+        playUntilMatched(app, client, freelancer, 1);
+        vm.prank(freelancer);
+        app.markDelivered(1);
+        vm.prank(client);
+        app.dispute(1);
+        vm.prank(freelancer);
+        app.contest(1);
+        vm.prank(makeAddr("mediator"));
+        app.decide(1, PriceMatch.Status.Split);
+        assertEq(plaintextOf(DOLLAR.confidentialBalanceOf(client)), 3_800e6);
+        assertEq(plaintextOf(DOLLAR.confidentialBalanceOf(freelancer)), 1_200e6);
+        assertEq(plaintextOf(DOLLAR.confidentialBalanceOf(address(app))), 0);
+    }
+
+    function playUntilMatched(PriceMatch app, address client, address freelancer, uint256 id) internal {
+        (externalEuint64 amount, bytes memory proof) = encryptUint64(1_000e6, address(DOLLAR), client);
+        bytes memory details = abi.encode(freelancer, makeAddr("mediator"), "Logo design", uint16(14));
+        vm.prank(client);
+        DOLLAR.confidentialTransferAndCall(address(app), amount, proof, details);
+
+        (amount, proof) = encryptUint64(800e6, address(app), freelancer);
+        vm.prank(freelancer);
+        app.answer(id, amount, proof);
     }
 }

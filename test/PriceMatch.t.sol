@@ -15,6 +15,7 @@ contract PriceMatchTest is TestFhevm {
 
     address internal client = makeAddr("client");
     address internal freelancer = makeAddr("freelancer");
+    address internal mediator = makeAddr("mediator");
     address internal stranger = makeAddr("stranger");
 
     uint64 internal constant WALLET = 5_000; // what the client starts with
@@ -35,9 +36,13 @@ contract PriceMatchTest is TestFhevm {
     // --- Helpers ---
 
     function openDeal(uint64 budget) internal returns (uint256 id) {
-        openWith(budget, abi.encode(freelancer, "Logo design", uint16(14)), "");
+        openWith(budget, details(freelancer, mediator), "");
         uint256[] memory ids = app.dealsOf(client);
         return ids[ids.length - 1];
+    }
+
+    function details(address who, address decider) internal pure returns (bytes memory) {
+        return abi.encode(who, decider, "Logo design", uint16(14));
     }
 
     function openWith(uint64 budget, bytes memory data, bytes memory expectedError) internal {
@@ -62,6 +67,22 @@ contract PriceMatchTest is TestFhevm {
         id = matchedDeal();
         vm.prank(freelancer);
         app.markDelivered(id);
+    }
+
+    function contestedDeal(uint64 budget, uint64 ask) internal returns (uint256 id) {
+        id = openDeal(budget);
+        answerDeal(id, ask);
+        vm.prank(freelancer);
+        app.markDelivered(id);
+        vm.prank(client);
+        app.dispute(id);
+        vm.prank(freelancer);
+        app.contest(id);
+    }
+
+    function decideAs(address who, uint256 id, PriceMatch.Status outcome) internal {
+        vm.prank(who);
+        app.decide(id, outcome);
     }
 
     // External, so that vm.expectRevert covers the whole decryption.
@@ -311,7 +332,7 @@ contract PriceMatchTest is TestFhevm {
         assertSettlesOnlyByGivingIn(id);
     }
 
-    function test_DisagreeingKeepsTheMoneyLocked() public {
+    function test_AfterDisagreeingTheTwoCanStillSettle() public {
         uint256 id = deliveredDeal();
         vm.prank(client);
         app.dispute(id);
@@ -319,9 +340,13 @@ contract PriceMatchTest is TestFhevm {
         vm.prank(freelancer);
         app.contest(id);
         assertEq(uint8(app.getDeal(id).status), uint8(PriceMatch.Status.Contested));
+        assertEq(app.getDeal(id).deadline, block.timestamp + 14 days);
 
-        vm.warp(block.timestamp + 365 days);
         assertMoney(4_200, 0, 800);
+        uint256 snapshot = fhevm.snapshotState();
+        assertSettlesOnlyByGivingIn(id);
+        fhevm.revertToState(snapshot);
+        vm.warp(block.timestamp + 365 days); // time alone lets nobody take it all
         assertSettlesOnlyByGivingIn(id);
     }
 
@@ -354,6 +379,133 @@ contract PriceMatchTest is TestFhevm {
         app.contest(id);
         assertRefused(freelancer, abi.encodeCall(app.contest, (id)));
         assertRefused(client, abi.encodeCall(app.dispute, (id))); // no restarting the clock
+    }
+
+    // --- The mediator ---
+
+    function test_MediatorCanPayReturnOrSplit() public {
+        uint256 id = contestedDeal(1_000, 800);
+        vm.warp(app.getDeal(id).deadline); // the last moment
+        uint256 snapshot = fhevm.snapshotState();
+
+        decideAs(mediator, id, PriceMatch.Status.Paid);
+        assertMoney(4_200, 800, 0);
+        assertEq(uint8(app.getDeal(id).status), uint8(PriceMatch.Status.Paid));
+        fhevm.revertToState(snapshot);
+        snapshot = fhevm.snapshotState();
+
+        decideAs(mediator, id, PriceMatch.Status.Returned);
+        assertMoney(5_000, 0, 0);
+        assertEq(uint8(app.getDeal(id).status), uint8(PriceMatch.Status.Returned));
+        fhevm.revertToState(snapshot);
+
+        decideAs(mediator, id, PriceMatch.Status.Split);
+        assertMoney(4_600, 400, 0);
+        assertEq(uint8(app.getDeal(id).status), uint8(PriceMatch.Status.Split));
+        assertEq(balanceOf(mediator), 0);
+    }
+
+    function test_MediatorCannotChooseAnythingElse() public {
+        uint256 id = contestedDeal(1_000, 800);
+        for (uint8 i = 0; i <= uint8(type(PriceMatch.Status).max); i++) {
+            PriceMatch.Status outcome = PriceMatch.Status(i);
+            if (
+                outcome == PriceMatch.Status.Paid || outcome == PriceMatch.Status.Returned
+                    || outcome == PriceMatch.Status.Split
+            ) continue;
+            vm.expectRevert(PriceMatch.BadDecision.selector);
+            decideAs(mediator, id, outcome);
+        }
+        assertMoney(4_200, 0, 800);
+    }
+
+    function test_MediatorCanActOnlyInADisagreement() public {
+        uint256 id = openDeal(1_000);
+        assertMediatorPowerless(id);
+        answerDeal(id, 800);
+        assertMediatorPowerless(id);
+        vm.prank(freelancer);
+        app.markDelivered(id);
+        assertMediatorPowerless(id);
+        vm.prank(client);
+        app.dispute(id);
+        assertMediatorPowerless(id);
+        vm.prank(freelancer);
+        app.contest(id);
+        assertRefused(mediator, abi.encodeCall(app.pay, (id))); // only through decide
+        assertRefused(mediator, abi.encodeCall(app.giveBack, (id)));
+        assertRefused(mediator, abi.encodeCall(app.split, (id)));
+        decideAs(mediator, id, PriceMatch.Status.Paid);
+        assertMediatorPowerless(id); // a decision is final
+    }
+
+    function assertMediatorPowerless(uint256 id) internal {
+        assertRefused(mediator, abi.encodeCall(app.decide, (id, PriceMatch.Status.Returned)));
+        assertRefused(mediator, abi.encodeCall(app.pay, (id)));
+        assertRefused(mediator, abi.encodeCall(app.giveBack, (id)));
+        assertRefused(mediator, abi.encodeCall(app.split, (id)));
+    }
+
+    function test_OnlyTheMediatorDecides() public {
+        uint256 id = contestedDeal(1_000, 800);
+        address[3] memory others = [client, freelancer, stranger];
+        for (uint256 i = 0; i < others.length; i++) {
+            vm.expectRevert(PriceMatch.OnlyMediator.selector);
+            decideAs(others[i], id, PriceMatch.Status.Paid);
+        }
+    }
+
+    function test_IfTheMediatorIsSilentEitherSideCanSplit() public {
+        uint256 id = contestedDeal(1_000, 800);
+        vm.warp(app.getDeal(id).deadline); // the last moment of day 14
+        assertRefused(client, abi.encodeCall(app.split, (id)));
+        assertRefused(freelancer, abi.encodeCall(app.split, (id)));
+        vm.warp(block.timestamp + 1);
+        assertRefused(mediator, abi.encodeCall(app.decide, (id, PriceMatch.Status.Paid))); // too late
+        assertRefused(stranger, abi.encodeCall(app.split, (id)));
+
+        uint256 snapshot = fhevm.snapshotState();
+        vm.prank(client);
+        app.split(id);
+        assertMoney(4_600, 400, 0);
+        fhevm.revertToState(snapshot);
+        vm.prank(freelancer);
+        app.split(id);
+        assertMoney(4_600, 400, 0);
+        assertRefused(client, abi.encodeCall(app.split, (id))); // only once
+        assertRefused(client, abi.encodeCall(app.pay, (id)));
+        assertRefused(freelancer, abi.encodeCall(app.giveBack, (id)));
+    }
+
+    function test_SplitNeedsADisagreement() public {
+        uint256 id = deliveredDeal();
+        vm.warp(block.timestamp + 365 days);
+        assertRefused(client, abi.encodeCall(app.split, (id)));
+        assertRefused(freelancer, abi.encodeCall(app.split, (id)));
+    }
+
+    function testFuzz_SplitLosesNothing(uint64 budget, uint64 ask) public {
+        budget = uint64(bound(budget, 0, WALLET));
+        ask = uint64(bound(ask, 1, WALLET));
+        uint256 id = contestedDeal(budget, ask);
+        openDeal(WALLET - budget); // another deal's money must stay untouched
+        decideAs(mediator, id, PriceMatch.Status.Split);
+        uint64 price = ask <= budget ? ask : 0;
+        assertMoney(budget - price / 2, price / 2, WALLET - budget); // an odd unit goes to the client
+    }
+
+    function test_MediatorNeverSeesTheNumbers() public {
+        uint256 id = contestedDeal(1_000, 800);
+        assertMediatorCannotRead(id);
+        decideAs(mediator, id, PriceMatch.Status.Split);
+        assertMediatorCannotRead(id);
+    }
+
+    function assertMediatorCannotRead(uint256 id) internal {
+        PriceMatch.Deal memory deal = app.getDeal(id);
+        assertCannotRead(deal.budget, "mediator");
+        assertCannotRead(deal.ask, "mediator");
+        assertCannotRead(deal.price, "mediator");
     }
 
     function test_MoneyLeavesOnlyOnce() public {
@@ -406,7 +558,7 @@ contract PriceMatchTest is TestFhevm {
         vm.prank(stranger); // not the token
         vm.expectRevert(PriceMatch.OnlyToken.selector);
         app.onConfidentialTransferReceived(
-            client, client, euint64.wrap(bytes32(uint256(1))), abi.encode(freelancer, "Fake", uint16(14))
+            client, client, euint64.wrap(bytes32(uint256(1))), details(freelancer, mediator)
         );
     }
 
@@ -414,12 +566,16 @@ contract PriceMatchTest is TestFhevm {
         bytes memory badFreelancer = abi.encodePacked(PriceMatch.BadFreelancer.selector);
         bytes memory badTitle = abi.encodePacked(PriceMatch.BadTitle.selector);
         bytes memory badDays = abi.encodePacked(PriceMatch.BadWorkDays.selector);
-        openWith(1_000, abi.encode(client, "Logo", uint16(14)), badFreelancer);
-        openWith(1_000, abi.encode(address(0), "Logo", uint16(14)), badFreelancer);
-        openWith(1_000, abi.encode(freelancer, "", uint16(14)), badTitle);
-        openWith(1_000, abi.encode(freelancer, string(new bytes(81)), uint16(14)), badTitle);
-        openWith(1_000, abi.encode(freelancer, "Logo", uint16(0)), badDays);
-        openWith(1_000, abi.encode(freelancer, "Logo", uint16(366)), badDays);
+        bytes memory badMediator = abi.encodePacked(PriceMatch.BadMediator.selector);
+        openWith(1_000, details(client, mediator), badFreelancer);
+        openWith(1_000, details(address(0), mediator), badFreelancer);
+        openWith(1_000, details(freelancer, address(0)), badMediator);
+        openWith(1_000, details(freelancer, client), badMediator);
+        openWith(1_000, details(freelancer, freelancer), badMediator);
+        openWith(1_000, abi.encode(freelancer, mediator, "", uint16(14)), badTitle);
+        openWith(1_000, abi.encode(freelancer, mediator, string(new bytes(81)), uint16(14)), badTitle);
+        openWith(1_000, abi.encode(freelancer, mediator, "Logo", uint16(0)), badDays);
+        openWith(1_000, abi.encode(freelancer, mediator, "Logo", uint16(366)), badDays);
         assertMoney(5_000, 0, 0); // a refused deal takes no money
     }
 
@@ -428,10 +584,12 @@ contract PriceMatchTest is TestFhevm {
         app.getDeal(0);
     }
 
-    function test_BothPeopleCanFindTheirDeals() public {
+    function test_AllThreeCanFindTheirDeals() public {
         uint256 id = openDeal(1_000);
         assertEq(app.dealsOf(client)[0], id);
         assertEq(app.dealsOf(freelancer)[0], id);
+        assertEq(app.dealsOf(mediator)[0], id);
+        assertEq(app.getDeal(id).mediator, mediator); // the freelancer can check before answering
         assertEq(app.dealsOf(stranger).length, 0);
     }
 }

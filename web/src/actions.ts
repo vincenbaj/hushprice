@@ -10,7 +10,7 @@ import {
   type Hex,
 } from "viem";
 import { ensureNetwork, publicClient, type Session } from "./connection";
-import { abi, contractAddress, dollarAbi, FREE_DOLLARS, tokenAbi } from "./contract";
+import { abi, contractAddress, dollarAbi, FREE_DOLLARS, Status, tokenAbi } from "./contract";
 import { UserMessage } from "./messages";
 
 const app = contractAddress!;
@@ -118,7 +118,7 @@ export async function getTestDollars(session: Session, progress: Progress) {
   await send(session, confidential, wrap, progress, " (3 of 3: encrypt)");
 }
 
-export type NewDeal = { freelancer: Address; title: string; workDays: number; budget: number };
+export type NewDeal = { freelancer: Address; mediator: Address; title: string; workDays: number; budget: number };
 
 /** Lock the budget and open the deal, in one transaction. */
 export async function openDeal(session: Session, deal: NewDeal, progress: Progress): Promise<bigint> {
@@ -137,8 +137,9 @@ export async function openDeal(session: Session, deal: NewDeal, progress: Progre
   progress("Encrypting your budget on this device…");
   const confidential = await getToken();
   const [budget, proof] = await encrypt(session, deal.budget, confidential);
-  const details = encodeAbiParameters(parseAbiParameters("address, string, uint16"), [
+  const details = encodeAbiParameters(parseAbiParameters("address, address, string, uint16"), [
     deal.freelancer,
+    deal.mediator,
     deal.title,
     deal.workDays,
   ]);
@@ -162,12 +163,25 @@ export async function answerDeal(session: Session, id: bigint, price: number, pr
   await send(session, app, encodeFunctionData(call), progress);
 }
 
-export type Step = "cancel" | "markDelivered" | "dispute" | "contest" | "pay" | "giveBack";
+/** What the mediator can decide, and the status that stands for it in the contract. */
+const decisions = { decidePay: Status.Paid, decideReturn: Status.Returned, decideSplit: Status.Split } as const;
+
+export type Decision = keyof typeof decisions;
+export type Step = "cancel" | "markDelivered" | "dispute" | "contest" | "pay" | "giveBack" | "split" | Decision;
 
 /** The steps that need no number: they only move a deal along. */
 export async function takeStep(session: Session, id: bigint, step: Step, progress: Progress) {
   await ensureNetwork(session.account);
-  const call = { abi, functionName: step, args: [id] } as const;
-  await publicClient.simulateContract({ ...call, address: app, account: session.account });
-  await send(session, app, encodeFunctionData(call), progress);
+  const from = { address: app, account: session.account } as const;
+  let data: Hex;
+  if (step === "decidePay" || step === "decideReturn" || step === "decideSplit") {
+    const call = { abi, functionName: "decide", args: [id, decisions[step]] } as const;
+    await publicClient.simulateContract({ ...call, ...from });
+    data = encodeFunctionData(call);
+  } else {
+    const call = { abi, functionName: step, args: [id] } as const;
+    await publicClient.simulateContract({ ...call, ...from });
+    data = encodeFunctionData(call);
+  }
+  await send(session, app, data, progress);
 }

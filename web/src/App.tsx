@@ -11,6 +11,7 @@ import {
   readDealsOf,
   takeStep,
   type Deal,
+  type Decision,
   type Step,
 } from "./actions";
 import {
@@ -255,6 +256,9 @@ function Home({ session }: { session: Session | null }) {
             fit, that price stays locked for the job and the rest goes back. If they don't, neither number is
             shown and all the money goes back.
           </p>
+          <p className="lead">
+            If you disagree about the work later, a mediator you both accepted decides, without seeing the price.
+          </p>
           {exampleDeal !== null && (
             <p className="spaced">
               <a href={`#/deal/${exampleDeal}`}>See a finished deal on BNB testnet</a>
@@ -335,6 +339,7 @@ function MyDeals({ session }: { session: Session }) {
 }
 
 function describe(deal: Deal, me: Address): string {
+  if (isSame(me, deal.mediator)) return deal.status === Status.Contested ? "Waiting for your decision" : "You're the mediator";
   const isFreelancer = isSame(me, deal.freelancer);
   switch (deal.status) {
     case Status.Open:
@@ -346,7 +351,9 @@ function describe(deal: Deal, me: Address): string {
     case Status.Disputed:
       return "Problem reported";
     case Status.Contested:
-      return "Not agreed yet";
+      return "With the mediator";
+    case Status.Split:
+      return "Money split";
     case Status.Paid:
       return "Paid";
     case Status.Returned:
@@ -402,14 +409,16 @@ function OpenForm({ session }: { session: Session }) {
   const { run, busy, messages } = useAction();
   const [title, setTitle] = useState("");
   const [freelancer, setFreelancer] = useState("");
+  const [mediator, setMediator] = useState("");
   const [workDays, setWorkDays] = useState("14");
   const [budget, setBudget] = useState("");
-  const [problems, setProblems] = useState<{ title?: string; freelancer?: string; workDays?: string; budget?: string }>({});
+  const [problems, setProblems] = useState<{ title?: string; freelancer?: string; mediator?: string; workDays?: string; budget?: string }>({});
 
   function submit(event: FormEvent) {
     event.preventDefault();
     const name = title.trim();
     const who = freelancer.trim();
+    const decider = mediator.trim();
     const found = {
       title: !name
         ? "Say what the job is."
@@ -423,6 +432,13 @@ function OpenForm({ session }: { session: Session }) {
         : isSame(who, session.account)
           ? "Enter the freelancer's address, not your own."
           : undefined,
+      mediator: !isAddress(decider)
+        ? isPractice
+          ? "Choose a mediator."
+          : "Enter a full wallet address. It starts with 0x."
+        : isSame(decider, session.account) || isSame(decider, who)
+          ? "Choose someone who is neither you nor the freelancer."
+          : undefined,
       workDays:
         Number.isInteger(Number(workDays)) && Number(workDays) >= 1 && Number(workDays) <= MAX_WORK_DAYS
           ? undefined
@@ -432,7 +448,13 @@ function OpenForm({ session }: { session: Session }) {
     setProblems(found);
     if (Object.values(found).some(Boolean)) return;
     run(async (progress) => {
-      const deal = { freelancer: who as Address, title: name, workDays: Number(workDays), budget: Number(budget) };
+      const deal = {
+        freelancer: who as Address,
+        mediator: decider as Address,
+        title: name,
+        workDays: Number(workDays),
+        budget: Number(budget),
+      };
       const id = await openDeal(session, deal, progress);
       location.hash = `#/deal/${id}`;
     });
@@ -453,44 +475,26 @@ function OpenForm({ session }: { session: Session }) {
           onChange={(e) => setTitle(e.target.value)}
         />
       </Field>
-      <Field
+      <PersonField
         id="freelancer"
-        label={isPractice ? "Freelancer" : "Freelancer's wallet address"}
+        label="Freelancer"
         help="Only this wallet can answer, and only once."
         problem={problems.freelancer}
-      >
-        {isPractice ? (
-          <select
-            id="freelancer"
-            value={freelancer}
-            disabled={busy}
-            aria-describedby="freelancer-help"
-            onChange={(e) => setFreelancer(e.target.value)}
-          >
-            <option value="">choose…</option>
-            {practicePeople
-              .filter((p) => !isSame(p.address, session.account))
-              .map((p) => (
-                <option key={p.address} value={p.address}>
-                  {p.name} ({p.role})
-                </option>
-              ))}
-          </select>
-        ) : (
-          <input
-            id="freelancer"
-            className="text"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="0x…"
-            value={freelancer}
-            disabled={busy}
-            aria-invalid={!!problems.freelancer}
-            aria-describedby="freelancer-help"
-            onChange={(e) => setFreelancer(e.target.value)}
-          />
-        )}
-      </Field>
+        value={freelancer}
+        onChange={setFreelancer}
+        disabled={busy}
+        me={session.account}
+      />
+      <PersonField
+        id="mediator"
+        label="Mediator"
+        help="Someone you both trust. They decide only if you disagree about the work, and never see the prices."
+        problem={problems.mediator}
+        value={mediator}
+        onChange={setMediator}
+        disabled={busy}
+        me={session.account}
+      />
       <Field
         id="days"
         label="Days to deliver"
@@ -520,6 +524,48 @@ function OpenForm({ session }: { session: Session }) {
       <button disabled={busy}>Lock budget and open deal</button>
       {messages}
     </form>
+  );
+}
+
+function PersonField(props: {
+  id: string;
+  label: string;
+  help: string;
+  problem?: string;
+  value: string;
+  onChange: (address: string) => void;
+  disabled: boolean;
+  me: Address;
+}) {
+  const { id, value, disabled, onChange } = props;
+  return (
+    <Field id={id} label={isPractice ? props.label : `${props.label}'s wallet address`} help={props.help} problem={props.problem}>
+      {isPractice ? (
+        <select id={id} value={value} disabled={disabled} aria-describedby={`${id}-help`} onChange={(e) => onChange(e.target.value)}>
+          <option value="">choose…</option>
+          {practicePeople
+            .filter((p) => !isSame(p.address, props.me))
+            .map((p) => (
+              <option key={p.address} value={p.address}>
+                {p.name} ({p.role})
+              </option>
+            ))}
+        </select>
+      ) : (
+        <input
+          id={id}
+          className="text"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="0x…"
+          value={value}
+          disabled={disabled}
+          aria-invalid={!!props.problem}
+          aria-describedby={`${id}-help`}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      )}
+    </Field>
   );
 }
 
@@ -556,6 +602,7 @@ function DealPage({ id, session }: { id: bigint; session: Session | null }) {
 
   const isClient = isSame(session?.account, deal.client);
   const isFreelancer = isSame(session?.account, deal.freelancer);
+  const isMediator = isSame(session?.account, deal.mediator);
   const isOpen = deal.status === Status.Open;
 
   return (
@@ -583,12 +630,15 @@ function DealPage({ id, session }: { id: bigint; session: Session | null }) {
               <div className="card-head">
                 <h2 id="answer">Your price</h2>
               </div>
-              <AnswerForm session={session} id={id} onDone={refresh} />
+              <AnswerForm session={session} id={id} mediator={deal.mediator} onDone={refresh} />
             </section>
           )}
           {session && isClient && isOpen && <Invite session={session} id={id} onDone={refresh} />}
           {session && (isClient || isFreelancer) && !!price && (
             <NextStep session={session} id={id} deal={deal} price={price} clock={clock} onDone={refresh} />
+          )}
+          {session && isMediator && (
+            <Mediation session={session} id={id} deal={deal} clock={clock} onDone={refresh} />
           )}
         </div>
 
@@ -606,6 +656,12 @@ function DealPage({ id, session }: { id: bigint; session: Session | null }) {
                 <dt>Freelancer</dt>
                 <dd>
                   <Person address={deal.freelancer} isYou={isFreelancer} />
+                </dd>
+              </div>
+              <div>
+                <dt>Mediator</dt>
+                <dd>
+                  <Person address={deal.mediator} isYou={isMediator} />
                 </dd>
               </div>
               <div>
@@ -656,12 +712,12 @@ function Person({ address, isYou }: { address: Address; isYou: boolean }) {
 /** Where the deal stands. It never shows outsiders whether the prices fit. */
 function Progress({ deal, price }: { deal: Deal; price: number | null }) {
   const { status } = deal;
-  const isOver = status === Status.Paid || status === Status.Returned || status === Status.Cancelled;
+  const isOver = status === Status.Paid || status === Status.Returned || status === Status.Split;
   const work = {
     [Status.Answered]: price ? "Under way" : "If the prices fit",
     [Status.Delivered]: "Delivered, being checked",
     [Status.Disputed]: "Problem reported",
-    [Status.Contested]: "Not agreed yet",
+    [Status.Contested]: "The mediator decides",
   }[status as number];
 
   let steps: [name: string, note?: string][];
@@ -677,7 +733,7 @@ function Progress({ deal, price }: { deal: Deal; price: number | null }) {
       ["Budget locked"],
       ["Prices compared", status === Status.Open ? "Waiting for the freelancer" : undefined],
       ["Work", work],
-      [status === Status.Returned ? "Money returned" : "Paid"],
+      [status === Status.Returned ? "Money returned" : status === Status.Split ? "Money split" : "Paid"],
     ];
     done = status === Status.Open ? 1 : isOver ? 4 : 2;
   }
@@ -705,12 +761,12 @@ function DealPrivacy({ deal }: { deal: Deal }) {
   const stored = (reference: Hex) =>
     reference === zeroHash ? "Nothing yet" : <code title={reference}>{`${reference.slice(0, 10)}…${reference.slice(-6)}`}</code>;
   const rows = [
-    ["Client's budget", "Can open it", "Hidden", stored(deal.budget)],
-    ["Freelancer's price", "Only if it fits", "Can open it", stored(deal.ask)],
-    ["Result", "Can open it", "Can open it", stored(deal.price)],
-    ["Title, wallets and steps", "Visible", "Visible", "Visible"],
+    ["Client's budget", "Can open it", "Hidden", "Hidden", stored(deal.budget)],
+    ["Freelancer's price", "Only if it fits", "Can open it", "Hidden", stored(deal.ask)],
+    ["Result", "Can open it", "Can open it", "Hidden", stored(deal.price)],
+    ["Title, wallets and steps", "Visible", "Visible", "Visible", "Visible"],
   ] as const;
-  const people = ["Client", "Freelancer", "Everyone else"];
+  const people = ["Client", "Freelancer", "Mediator", "Everyone else"];
   return (
     <section aria-labelledby="privacy">
       <h2 id="privacy">Who can see what in this deal</h2>
@@ -789,6 +845,8 @@ function Result(props: { deal: Deal; price: number | null; isClient: boolean; on
       ? "The locked money was paid to the freelancer. "
       : deal.status === Status.Returned
         ? "The locked money went back to the client. "
+        : deal.status === Status.Split
+        ? "The locked money was split in half. "
         : "Both numbers are sealed and compared. ";
   return (
     <section className="result" aria-live="polite">
@@ -866,21 +924,24 @@ function NextStep(props: {
     if (isClient) {
       text = timeIsUp
         ? `${other} didn't react to the problem in time. You can take your money back, or still pay.`
-        : `You reported a problem. ${other} has until ${by} to give the ${amount} back or disagree. If they do nothing, you can take it back.`;
+        : `You reported a problem. ${other} has until ${by} to give the ${amount} back or disagree. If they disagree, the mediator decides. If they do nothing, you can take it back.`;
       steps = timeIsUp ? [[`Take my ${amount} back`, "giveBack"], pay] : [pay];
     } else {
       text = timeIsUp
         ? `You didn't react to the problem in time, so ${other} can take the ${amount} back.`
-        : `${other} reported a problem. Give the ${amount} back or disagree by ${by}. If you do nothing, they can take it back.`;
+        : `${other} reported a problem. Give the ${amount} back or disagree by ${by}. If you disagree, the mediator decides. If you do nothing, they can take it back.`;
       steps = timeIsUp ? [giveBack] : [["I disagree", "contest"], giveBack];
     }
   } else if (deal.status === Status.Contested) {
-    text = isClient
-      ? `${other} disagrees with the problem you reported. The ${amount} stays locked until you pay or they give it back. Talk to each other to settle it.`
-      : `You disagreed with the problem. The ${amount} stays locked until ${other} pays or you give it back. Talk to each other to settle it.`;
-    steps = [isClient ? pay : giveBack];
+    text = timeIsUp
+      ? `The mediator didn't decide in time. Either of you can now split the ${amount} in half.`
+      : `You and ${other} disagree, so ${nameOf(deal.mediator)} decides by ${by} who gets the ${amount}. Tell them your side. You can still settle it yourselves.`;
+    const giveIn = isClient ? pay : giveBack;
+    steps = timeIsUp ? [["Split it in half", "split"], giveIn] : [giveIn];
   } else if (deal.status === Status.Paid) {
-    text = isClient ? `You paid ${other} ${amount}.` : `You received ${amount}.`;
+    text = isClient ? `${other} received ${amount}.` : `You received ${amount}.`;
+  } else if (deal.status === Status.Split) {
+    text = `The ${amount} was split. You each got ${dollars(props.price / 2)}.`;
   } else {
     text = isClient ? `Your ${amount} came back to you.` : `The ${amount} went back to ${other}.`;
   }
@@ -933,7 +994,73 @@ function NextStep(props: {
   );
 }
 
-function AnswerForm({ session, id, onDone }: { session: Session; id: bigint; onDone: () => Promise<void> }) {
+/** The mediator's part. They never see an amount, and don't need one to decide. */
+function Mediation(props: { session: Session; id: bigint; deal: Deal; clock: number; onDone: () => Promise<void> }) {
+  const { session, id, deal, clock, onDone } = props;
+  const { run, busy, messages } = useAction();
+  const [chosen, setChosen] = useState<Decision | null>(null);
+  const client = nameOf(deal.client);
+  const freelancer = nameOf(deal.freelancer);
+  const canDecide = deal.status === Status.Contested && clock <= Number(deal.deadline);
+  const isOver = ([Status.Paid, Status.Returned, Status.Cancelled, Status.Split] as number[]).includes(deal.status);
+  const choices: [label: string, decision: Decision, result: string][] = [
+    [`Pay ${freelancer}`, "decidePay", `All the locked money goes to ${freelancer}.`],
+    [`Return it to ${client}`, "decideReturn", `All the locked money goes back to ${client}.`],
+    ["Split it in half", "decideSplit", "Each side gets half of the locked money."],
+  ];
+  const choice = choices.find(([, decision]) => decision === chosen);
+
+  return (
+    <section className="card" aria-labelledby="mediation">
+      <h2 id="mediation">You're the mediator</h2>
+      <p className="spaced">
+        {canDecide
+          ? `${client} reported a problem and ${freelancer} disagrees. Talk to both, look at the work, then decide by ${dateOf(deal.deadline)}. You don't see the amount.`
+          : isOver
+            ? "This deal is finished. There's nothing for you to do."
+            : deal.status === Status.Contested
+              ? `The time to decide has passed. ${client} or ${freelancer} can now split the money in half.`
+              : `There's nothing for you to do unless ${client} and ${freelancer} disagree about the work.`}
+      </p>
+      {canDecide &&
+        (choice ? (
+          <div className="warning" role="group" aria-labelledby="decision">
+            <p id="decision">
+              <strong>{choice[2]}</strong> This is final and can't be undone.
+            </p>
+            <div className="actions">
+              <button autoFocus className="secondary" disabled={busy} onClick={() => setChosen(null)}>
+                Go back
+              </button>
+              <button
+                disabled={busy}
+                onClick={() =>
+                  run(async (progress) => {
+                    await takeStep(session, id, choice[1], progress);
+                    await onDone();
+                  })
+                }
+              >
+                Confirm: {choice[0]}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="actions">
+            {choices.map(([label, decision]) => (
+              <button key={decision} className="secondary" onClick={() => setChosen(decision)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        ))}
+      {messages}
+    </section>
+  );
+}
+
+function AnswerForm(props: { session: Session; id: bigint; mediator: Address; onDone: () => Promise<void> }) {
+  const { session, id, mediator, onDone } = props;
   const { run, busy, messages } = useAction();
   const [amount, setAmount] = useState("");
   const [problem, setProblem] = useState<string>();
@@ -959,6 +1086,11 @@ function AnswerForm({ session, id, onDone }: { session: Session; id: bigint; onD
       >
         <Money value={amount} onChange={setAmount} disabled={busy} invalid={!!problem} />
       </Field>
+      <p className="accept">
+        <strong>By answering, you accept <Person address={mediator} isYou={false} /> as the mediator.</strong> They
+        decide who gets the money if you two disagree about the work. If you don't know or trust them, don't answer.
+        Ask the client to choose someone else.
+      </p>
       <button disabled={busy}>Seal price and compare</button>
       {messages}
     </form>
@@ -1039,7 +1171,7 @@ function WhoSeesWhat() {
     ["The client's budget", "Only the client"],
     ["The freelancer's price", "The freelancer, and the client if it fits"],
     ["Whether you matched", "Only the two of you, until someone acts on it"],
-    ["The job title, both wallets and each step", "Everyone"],
+    ["The job title, the wallets and each step", "Everyone"],
   ];
   return (
     <section className="split" aria-labelledby="who">
@@ -1050,8 +1182,8 @@ function WhoSeesWhat() {
           see how much.
         </p>
         <p className="fine">
-          Nobody can settle an argument about the work for you: if a problem is reported and the freelancer
-          disagrees, the money stays locked until one of you gives in.
+          If you disagree about the work, a mediator you both accepted decides who gets the money, without seeing
+          the amount. If they stay silent for 14 days, either of you can split it in half.
         </p>
       </div>
       <dl>

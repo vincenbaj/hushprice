@@ -13,19 +13,23 @@ numbers without opening them, using the Zama Protocol.
 Example: with a budget of $1,000 and a price of $800, it's a match at $800. The other
 $200 goes back, and the freelancer never learns that the client could have paid more.
 
+If they later disagree about the work, a mediator they both accepted decides who gets
+the money, without ever seeing the amount.
+
 **Try it:** [hushprice.vercel.app](https://hushprice.vercel.app). The home page has a
 simulation that needs no wallet, and a
-[finished deal](https://hushprice.vercel.app/#/deal/1) showing what the public can see.
+[finished deal](https://hushprice.vercel.app/#/deal/0) that a mediator split, showing what the public can see.
 
 To open a real deal, you need
 [MetaMask](https://metamask.io) and a little test BNB for fees. The website gives you
 free test dollars. OKX Wallet couldn't show the network fee on BNB testnet when we
-tried it, so please use MetaMask. To play both sides of a deal, use two accounts.
+tried it, so please use MetaMask. To play every side of a deal, use three accounts:
+client, freelancer and mediator.
 
 **The contract, live on BNB testnet:**
-[`0xe60903939d9dCe4CeE80826bE2F12f4Ab738753a`](https://testnet.bscscan.com/address/0xe60903939d9dCe4CeE80826bE2F12f4Ab738753a)
+[`0x00696B5A9a7867ca431c1724A73647b6e8951AE8`](https://testnet.bscscan.com/address/0x00696B5A9a7867ca431c1724A73647b6e8951AE8)
 
-Its source code is [verified on Sourcify](https://repo.sourcify.dev/97/0xe60903939d9dCe4CeE80826bE2F12f4Ab738753a) (exact match).
+Its source code is [verified on Sourcify](https://repo.sourcify.dev/97/0x00696B5A9a7867ca431c1724A73647b6e8951AE8) (exact match).
 
 It has not been audited. It uses test dollars, which have no value.
 
@@ -37,10 +41,10 @@ In the code and on the network, the contract is called `PriceMatch`, the project
 |---|---|
 | The client's budget | Only the client |
 | The freelancer's lowest price | The freelancer, and the client if it fits |
-| The result | Only those two people |
+| The result | Only those two people. Not the mediator |
 | Each person's balance | Only that person |
 
-Not hidden: the job title, both wallet addresses, the days to deliver, and each step
+Not hidden: the job title, all three wallet addresses, the days to deliver, and each step
 taken. Paying or delivering hints that there was a match, but not at what price.
 
 ## How it works
@@ -64,19 +68,24 @@ lowering their price until it matched.
 
 ### Who may move the locked money
 
-| Situation | Client | Freelancer |
-|---|---|---|
-| No answer yet | Can cancel and get it back | - |
-| Working | Can pay | Can give it back |
-| Delivery is late | Can take it back, or pay | Can give it back |
-| Delivered, first 7 days | Can pay, or report a problem | Can give it back |
-| Delivered, client silent for 7 days | Can pay | Can collect it |
-| Problem reported, first 7 days | Can pay | Can give it back, or disagree |
-| Problem reported, freelancer silent for 7 days | Can take it back, or pay | Can give it back |
-| Freelancer disagreed | Can pay | Can give it back |
+| Situation | Client | Freelancer | Mediator |
+|---|---|---|---|
+| No answer yet | Can cancel and get it back | - | - |
+| Working | Can pay | Can give it back | - |
+| Delivery is late | Can take it back, or pay | Can give it back | - |
+| Delivered, first 7 days | Can pay, or report a problem | Can give it back | - |
+| Delivered, client silent for 7 days | Can pay | Can collect it | - |
+| Problem reported, first 7 days | Can pay | Can give it back, or disagree | - |
+| Problem reported, freelancer silent for 7 days | Can take it back, or pay | Can give it back | - |
+| Freelancer disagreed, first 14 days | Can pay | Can give it back | Pays, returns or splits it |
+| Mediator silent for 14 days | Can split it in half, or pay | Can split it in half, or give it back | - |
+
+**The client proposes the mediator, and the freelancer accepts them by answering.** Nobody
+can change the mediator afterwards. The mediator can send the money only to the client,
+to the freelancer, or half to each, and has no power unless the two disagree.
 
 Going silent never helps: a silent client lets the freelancer collect, and a silent
-freelancer lets the client take the money back.
+freelancer lets the client take the money back. A silent mediator can't lock it either.
 
 ## How it differs from similar projects
 
@@ -93,8 +102,8 @@ freelancer lets the client take the money back.
 forge test
 ```
 
-Optional, about a minute and a half: play one paid deal on a temporary copy of BNB
-testnet, with Zama's real test dollar, cUSDCMock.
+Optional, about a minute and a half: play a paid deal and a split deal on a temporary
+copy of BNB testnet, with Zama's real test dollar, cUSDCMock.
 
 ```bash
 FORK_TEST=true forge test --match-contract ForkTest
@@ -114,7 +123,7 @@ Then:
 npm --prefix web run practice
 ```
 
-Open http://localhost:5173 and switch between Sari, Budi and Citra. Press Ctrl+C to
+Open http://localhost:5173 and switch between Sari, Budi, Dewi (the mediator) and Citra. Press Ctrl+C to
 stop; each start is a clean slate. Practice mode does not really encrypt anything.
 
 ## Deploy to BNB testnet
@@ -151,9 +160,10 @@ npm --prefix web run dev
 
 ## Known limits
 
-- **Nobody settles arguments.** The contract can't judge the work. If the client reports a
-  problem and the freelancer disagrees, the money stays locked until the client pays or
-  the freelancer gives it back. If neither does, it stays forever.
+- **The mediator is trusted.** The contract checks that they aren't the client's or the
+  freelancer's own address, but can't tell if they're secretly one side's friend or second
+  wallet. The freelancer must check who it is before answering.
+- The mediator works for free, and hears both sides outside the website.
 - A freelancer can mark work as delivered without doing it. The client has 7 days to
   report that.
 - Turning normal dollars into encrypted ones is public. Someone watching a wallet could
@@ -165,5 +175,5 @@ npm --prefix web run dev
 
 1. Zama's BNB Chain mainnet, which is planned for 2027
 2. A security audit
-3. A fair way to settle arguments, such as a mediator both people choose
+3. A fee for mediators, and a list of trusted ones
 4. Sponsored network fees, so people don't need BNB to take part

@@ -9,11 +9,11 @@ export const codeUrl = "https://github.com/vincenbaj/hushprice";
 
 /** A finished deal that visitors can look at. It exists only in this one contract. */
 export const exampleDeal =
-  contractAddress?.toLowerCase() === "0xe60903939d9dce4cee80826be2f12f4ab738753a" ? 1 : null;
+  contractAddress?.toLowerCase() === "0x00696b5a9a7867ca431c1724a73647b6e8951ae8" ? 0 : null;
 
 /** The parts of PriceMatch.sol the website uses. Encrypted numbers are bytes32. */
 export const abi = parseAbi([
-  "struct Deal { address client; address freelancer; uint8 status; uint16 workDays; uint64 deadline; string title; bytes32 budget; bytes32 ask; bytes32 price; }",
+  "struct Deal { address client; address freelancer; address mediator; uint8 status; uint16 workDays; uint64 deadline; string title; bytes32 budget; bytes32 ask; bytes32 price; }",
   "function answer(uint256 id, bytes32 encryptedAsk, bytes proof)",
   "function cancel(uint256 id)",
   "function markDelivered(uint256 id)",
@@ -21,16 +21,21 @@ export const abi = parseAbi([
   "function contest(uint256 id)",
   "function pay(uint256 id)",
   "function giveBack(uint256 id)",
+  "function decide(uint256 id, uint8 outcome)",
+  "function split(uint256 id)",
   "function getDeal(uint256 id) view returns (Deal)",
   "function dealsOf(address person) view returns (uint256[])",
   "function token() view returns (address)",
   "event DealOpened(uint256 indexed id, address indexed client, address indexed freelancer)",
   "error BadFreelancer()",
+  "error BadMediator()",
   "error BadTitle()",
   "error BadWorkDays()",
   "error NoSuchDeal()",
   "error OnlyClient()",
   "error OnlyInvitedFreelancer()",
+  "error OnlyMediator()",
+  "error BadDecision()",
   "error NotPossibleNow()",
 ]);
 
@@ -63,4 +68,5 @@ export const Status = {
   Returned: 5,
   Cancelled: 6,
   Contested: 7,
+  Split: 8,
 } as const;

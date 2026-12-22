@@ -2,10 +2,12 @@ import { BaseError, ContractFunctionRevertedError, UserRejectedRequestError } fr
 
 const contractErrors: Record<string, string> = {
   BadFreelancer: "Enter the freelancer's wallet address, not your own.",
+  BadMediator: "Enter the wallet address of someone who is neither you nor the freelancer.",
   BadTitle: "Enter a shorter title.",
   NoSuchDeal: "This deal doesn't exist. Check the link.",
   OnlyClient: "Only the client can do this.",
   OnlyInvitedFreelancer: "Only the invited freelancer can answer this deal.",
+  OnlyMediator: "Only this deal's mediator can decide.",
   BadWorkDays: "Choose from 1 to 365 days.",
   NotPossibleNow: "That isn't possible at this stage of the deal. Reload the page to see where it stands.",
 };

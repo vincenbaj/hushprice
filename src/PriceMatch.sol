@@ -13,7 +13,8 @@ interface IConfidentialToken {
 /// @notice A client locks the most they would pay. One invited freelancer enters
 ///         the least they would accept. Both numbers are encrypted. If they fit,
 ///         the freelancer's price stays locked for the job and the rest goes back
-///         to the client. If not, everything goes back.
+///         to the client. If not, everything goes back. If they later disagree
+///         about the work, a mediator they both accepted decides.
 /// @dev Amounts are in the token's smallest unit: 1 dollar is 1_000_000.
 contract PriceMatch is ZamaMultiChainConfig {
     enum Status {
@@ -24,16 +25,18 @@ contract PriceMatch is ZamaMultiChainConfig {
         Paid, // the locked money went to the freelancer
         Returned, // the locked money went back to the client
         Cancelled, // the client withdrew before an answer
-        Contested // the freelancer disagrees with the reported problem
+        Contested, // the freelancer disagrees, so the mediator decides
+        Split // half the locked money went to each side
     }
 
     struct Deal {
         // Public: anyone can read these.
         address client;
         address freelancer;
+        address mediator; // proposed by the client, accepted by answering
         Status status;
         uint16 workDays; // time to deliver, counted from the answer
-        uint64 deadline; // Answered: deliver by. Delivered: client reacts by. Disputed: freelancer reacts by
+        uint64 deadline; // Answered: deliver by. Delivered: client reacts by. Disputed: freelancer reacts by. Contested: mediator decides by
         string title;
         // Encrypted: outsiders see only a reference, never the number.
         euint64 budget; // the most the client would pay. Really locked
@@ -44,6 +47,7 @@ contract PriceMatch is ZamaMultiChainConfig {
     uint256 public constant MAX_TITLE_LENGTH = 80;
     uint16 public constant MAX_WORK_DAYS = 365;
     uint64 public constant REVIEW_TIME = 7 days;
+    uint64 public constant MEDIATION_TIME = 14 days;
 
     IConfidentialToken public immutable token;
 
@@ -55,11 +59,14 @@ contract PriceMatch is ZamaMultiChainConfig {
 
     error OnlyToken();
     error BadFreelancer();
+    error BadMediator();
     error BadTitle();
     error BadWorkDays();
     error NoSuchDeal();
     error OnlyClient();
     error OnlyInvitedFreelancer();
+    error OnlyMediator();
+    error BadDecision();
     error NotPossibleNow();
 
     constructor(IConfidentialToken _token) {
@@ -72,14 +79,16 @@ contract PriceMatch is ZamaMultiChainConfig {
     ///         confidentialTransferAndCall. That opens a deal in one transaction.
     /// @dev `amount` is what really arrived, so a client can't invent a budget. If
     ///      they own less than they typed, it is 0, and the deal can never match.
-    /// @param data abi.encode(freelancer, title, workDays). All three are public.
+    /// @param data abi.encode(freelancer, mediator, title, workDays). All are public.
     function onConfidentialTransferReceived(address, address from, euint64 amount, bytes calldata data)
         external
         returns (ebool accepted)
     {
         if (msg.sender != address(token)) revert OnlyToken();
-        (address freelancer, string memory title, uint16 workDays) = abi.decode(data, (address, string, uint16));
+        (address freelancer, address mediator, string memory title, uint16 workDays) =
+            abi.decode(data, (address, address, string, uint16));
         if (freelancer == address(0) || freelancer == from) revert BadFreelancer();
+        if (mediator == address(0) || mediator == from || mediator == freelancer) revert BadMediator();
         if (bytes(title).length == 0 || bytes(title).length > MAX_TITLE_LENGTH) revert BadTitle();
         if (workDays == 0 || workDays > MAX_WORK_DAYS) revert BadWorkDays();
 
@@ -90,11 +99,13 @@ contract PriceMatch is ZamaMultiChainConfig {
         Deal storage deal = deals.push();
         deal.client = from;
         deal.freelancer = freelancer;
+        deal.mediator = mediator;
         deal.title = title;
         deal.workDays = workDays;
         deal.budget = amount;
         dealIds[from].push(id);
         dealIds[freelancer].push(id);
+        dealIds[mediator].push(id);
         emit DealOpened(id, from, freelancer);
 
         accepted = FHE.asEbool(true); // tells the token to complete the transfer
@@ -114,6 +125,7 @@ contract PriceMatch is ZamaMultiChainConfig {
 
     /// @notice Answer with your encrypted minimum price. You get one try, because
     ///         repeated tries would let you work out the client's budget.
+    ///         Answering also means you accept the deal's mediator.
     function answer(uint256 id, externalEuint64 encryptedAsk, bytes calldata proof) external {
         Deal storage deal = existing(id);
         if (msg.sender != deal.freelancer) revert OnlyInvitedFreelancer();
@@ -163,13 +175,34 @@ contract PriceMatch is ZamaMultiChainConfig {
         deal.deadline = uint64(block.timestamp) + REVIEW_TIME;
     }
 
-    /// @notice The freelancer disagrees with the reported problem. The money then
-    ///         stays locked until the client pays or the freelancer gives it back.
+    /// @notice The freelancer disagrees with the reported problem. The mediator
+    ///         then has 14 days to decide. The two can still settle it themselves.
     function contest(uint256 id) external {
         Deal storage deal = existing(id);
         if (msg.sender != deal.freelancer) revert OnlyInvitedFreelancer();
         if (deal.status != Status.Disputed || block.timestamp > deal.deadline) revert NotPossibleNow();
         setStatus(id, deal, Status.Contested);
+        deal.deadline = uint64(block.timestamp) + MEDIATION_TIME;
+    }
+
+    /// @notice The mediator ends a disagreement. The money can go only to the
+    ///         freelancer (Paid), to the client (Returned), or half to each (Split).
+    /// @dev The mediator is never allowed to decrypt the price, and doesn't need it.
+    function decide(uint256 id, Status outcome) external {
+        Deal storage deal = existing(id);
+        if (msg.sender != deal.mediator) revert OnlyMediator();
+        if (deal.status != Status.Contested || block.timestamp > deal.deadline) revert NotPossibleNow();
+        if (outcome != Status.Paid && outcome != Status.Returned && outcome != Status.Split) revert BadDecision();
+        settle(id, deal, outcome);
+    }
+
+    /// @notice If the mediator didn't decide in time, either side can split the
+    ///         money in half, so it is never locked forever.
+    function split(uint256 id) external {
+        Deal storage deal = existing(id);
+        bool undecided = deal.status == Status.Contested && block.timestamp > deal.deadline;
+        if ((msg.sender != deal.client && msg.sender != deal.freelancer) || !undecided) revert NotPossibleNow();
+        settle(id, deal, Status.Split);
     }
 
     /// @notice Send the locked money to the freelancer.
@@ -179,7 +212,7 @@ contract PriceMatch is ZamaMultiChainConfig {
         Deal storage deal = existing(id);
         bool silent = deal.status == Status.Delivered && block.timestamp > deal.deadline;
         if (msg.sender != deal.client && !(msg.sender == deal.freelancer && silent)) revert NotPossibleNow();
-        settle(id, deal, Status.Paid, deal.freelancer);
+        settle(id, deal, Status.Paid);
     }
 
     /// @notice Send the locked money back to the client.
@@ -190,7 +223,7 @@ contract PriceMatch is ZamaMultiChainConfig {
         bool waiting = deal.status == Status.Answered || deal.status == Status.Disputed;
         bool late = waiting && block.timestamp > deal.deadline;
         if (msg.sender != deal.freelancer && !(msg.sender == deal.client && late)) revert NotPossibleNow();
-        settle(id, deal, Status.Returned, deal.client);
+        settle(id, deal, Status.Returned);
     }
 
     // --- Reading ---
@@ -201,7 +234,7 @@ contract PriceMatch is ZamaMultiChainConfig {
         return existing(id);
     }
 
-    /// @notice The deals someone opened or was invited to, oldest first.
+    /// @notice The deals someone opened, was invited to, or mediates, oldest first.
     function dealsOf(address person) external view returns (uint256[] memory) {
         return dealIds[person];
     }
@@ -219,12 +252,18 @@ contract PriceMatch is ZamaMultiChainConfig {
     }
 
     /// The locked money leaves only once: afterwards the status is final.
-    function settle(uint256 id, Deal storage deal, Status finalStatus, address to) private {
+    function settle(uint256 id, Deal storage deal, Status finalStatus) private {
         bool locked = deal.status == Status.Answered || deal.status == Status.Delivered
             || deal.status == Status.Disputed || deal.status == Status.Contested;
         if (!locked) revert NotPossibleNow();
         setStatus(id, deal, finalStatus);
-        send(to, deal.price);
+        if (finalStatus == Status.Split) {
+            euint64 half = FHE.div(deal.price, 2);
+            send(deal.freelancer, half);
+            send(deal.client, FHE.sub(deal.price, half)); // the rest, so nothing is lost to rounding
+        } else {
+            send(finalStatus == Status.Paid ? deal.freelancer : deal.client, deal.price);
+        }
     }
 
     function send(address to, euint64 amount) private {

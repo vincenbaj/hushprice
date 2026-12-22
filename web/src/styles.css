@@ -205,3 +205,5 @@ code { font-size: 0.9em; overflow-wrap: anywhere; }
 
 footer { padding-top: 1.5rem; border-top: 1px solid var(--line); }
 .links { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; }
+
+.accept { padding: 0.9rem 1.1rem; border-radius: 8px; background: var(--hover); font-size: 0.95rem; }
